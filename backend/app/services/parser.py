@@ -1,14 +1,9 @@
-import fitz  
+import pymupdf
 def extract_text_from_pdf(pdf_path):
     pages = []
-    pdf_document = fitz.open(pdf_path)
-    page_number = 1
-    for page in pdf_document:
-        page_text = page.get_text()
-        page_text = page_text.strip()
-        if page_text != "":
-            page_info = {"page_number": page_number,"text": page_text}
-            pages.append(page_info)
-        page_number = page_number + 1
-    pdf_document.close()
+    with pymupdf.open(pdf_path) as pdf_document:
+        for page_number, page in enumerate(pdf_document, start=1):
+            page_text = page.get_text().strip()
+            if page_text:
+                pages.append({"page_number": page_number,"text": page_text})
     return pages

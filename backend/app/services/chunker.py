@@ -1,7 +1,7 @@
 from app.config import CHUNK_OVERLAP
 from app.config import CHUNK_SIZE
 def split_text_into_chunks(text, chunk_size, overlap):
-    chunks = []
+    chunks =[]
     text_length = len(text)
     start = 0
     while start < text_length:

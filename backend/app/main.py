@@ -3,10 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import FRONTEND_URL
 from app.routes import ask
 from app.routes import upload
-app = FastAPI(title="AI PDF Cht")
 
-# CORS: browsers block a website from calling a different website's API
-# unless the API says "this website is allowed". These are the allowed ones.
+app = FastAPI(title="Nexuspdfbot")
+
 allowed_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
@@ -22,7 +21,6 @@ app.add_middleware(
 
 app.include_router(upload.router)
 app.include_router(ask.router)
-
 
 @app.get("/")
 def home():

@@ -2,11 +2,14 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance
 from qdrant_client.models import PointStruct
 from qdrant_client.models import VectorParams
+
 from app.config import COLLECTION_NAME
 from app.config import EMBEDDING_SIZE
 from app.config import QDRANT_API_KEY
 from app.config import QDRANT_URL
+
 qdrant_client = None
+
 def get_client():
     global qdrant_client
     if qdrant_client is None:
@@ -26,15 +29,7 @@ def save_chunks(chunks, vectors, filename):
     points = []
     index = 0
     for chunk in chunks:
-        point = PointStruct(
-            id=index,
-            vector=vectors[index],
-            payload={
-                "text": chunk["text"],
-                "page_number": chunk["page_number"],
-                "filename": filename
-            }
-        )
+        point = PointStruct(id=index,vector=vectors[index],payload={"text": chunk["text"],"page_number": chunk["page_number"],"filename": filename})
         points.append(point)
         index = index + 1
     batch_size = 100
@@ -43,6 +38,7 @@ def save_chunks(chunks, vectors, filename):
         batch = points[start:start + batch_size]
         client.upsert(collection_name=COLLECTION_NAME, points=batch)
         start = start + batch_size
+        
 def search_similar(query_vector, top_k):
     client = get_client()
     response = client.query_points(
