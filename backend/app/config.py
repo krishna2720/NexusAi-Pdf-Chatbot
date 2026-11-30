@@ -19,8 +19,6 @@ EMBEDDING_SIZE = 384
 CHUNK_SIZE = 800     
 CHUNK_OVERLAP = 150   
 
-# ---------- Qdrant / search settings ----------
 COLLECTION_NAME = "pdf_chunks"
-TOP_K = 4             # how many chunks we send to Gemini
-MIN_SCORE = 0.20      # chunks less similar than this are ignored
-print("GEMINI MODEL =", GEMINI_MODEL)
+TOP_K = 4             
+MIN_SCORE = 0.20      
