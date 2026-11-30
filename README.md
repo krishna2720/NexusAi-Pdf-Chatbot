@@ -1,68 +1,89 @@
 # NexusChat PDF
 
-Ask questions about an uploaded PDF and get answers grounded in that document, with page references. The app extracts PDF text, finds relevant passages using embeddings and Qdrant, then sends those passages to Gemini to draft an answer.
+Upload a PDF and ask questions about it. The app searches the PDF's text and asks Gemini to answer using the matching parts.
 
-> **Demo-project limitation:** the app has no user accounts or per-user document isolation. There is one shared Qdrant collection, and each successful PDF upload replaces its contents. Do not use this deployment for confidential documents or as a multi-user production service.
+## What the app uses
 
-## Features
+| Part | Technology or model |
+| --- | --- |
+| Frontend | React 18, Vite 5 |
+| Backend API | Python, FastAPI, Uvicorn |
+| PDF text extraction | PyMuPDF |
+| Text embeddings | Google Gemini `gemini-embedding-001` |
+| Answer generation | Gemini model set by `GEMINI_MODEL` (default: `gemini-3.5-flash-lite`) |
+| Vector database | Qdrant |
 
-- Upload text-based PDFs up to **20 MB**
-- Ask questions about the currently indexed PDF
-- See source page numbers with answers
-- Retrieve relevant passages from Qdrant before calling Gemini
-- Reject questions when no relevant passage is found
+Gemini creates embeddings with **768 numbers** per text chunk. The backend sends embedding requests to Google's API; it does not load a local PyTorch or Sentence Transformers model.
 
-Scanned/image-only PDFs are not supported because OCR is not implemented.
+This repository currently uses `gemini-embedding-001`. Google's [embedding guide](https://ai.google.dev/gemini-api/docs/embeddings) also documents the newer multimodal `gemini-embedding-2` model. The code has not been switched to it: this app expects one separate vector per PDF chunk, while `gemini-embedding-2` handles multiple inputs differently. Do not change only the model name; the embedding flow and Qdrant collection would also need to be updated and re-indexed.
 
-## Models and versions
-
-| Purpose | Model / version | Where it is configured |
-| --- | --- | --- |
-| Answer generation | Google Gemini model ID: `gemini-3.5-flash-lite` | `GEMINI_MODEL` in `backend/app/config.py`; can be overridden with an environment variable |
-| Text embeddings | Google Gemini model: `gemini-embedding-001` | `EMBEDDING_MODEL_NAME` in `backend/app/config.py` |
-| Embedding vector size | `768` dimensions | `EMBEDDING_SIZE` in `backend/app/config.py`; sent as `output_dimensionality` |
-
-The Gemini model ID above is the project's configured default. If Google no longer makes that model available to your API key, set `GEMINI_MODEL` to a currently supported Gemini model ID.
-
-### Application and package versions
-
-- Frontend lockfile: React **18.3.1**, React DOM **18.3.1**, Vite **5.4.21**, and `@vitejs/plugin-react` **4.7.0**. Runtime used locally: Node.js **24.7.0**, npm **11.5.1**.
-- Backend environment used locally: Python **3.13.7**; FastAPI **0.165.0**, Uvicorn **0.55.0**, `python-multipart` **0.0.34**, `python-dotenv` **1.2.4**, PyMuPDF **2.2**, `qdrant-client` **1.20.0**, and `google-genai` **3.6.1**.
-- **Important:** the backend versions above describe the current local environment, not a lockfile. `backend/requirements.txt` does not pin exact versions for most packages, so a fresh local or Render install can resolve different versions. Only `qdrant-client` declares a minimum (`>=1.10`).
+Backend packages are listed in `backend/requirements.txt`. Their versions are not pinned there, so new installs may get newer compatible versions. Frontend versions are declared in `frontend/package.json` and locked in `frontend/package-lock.json`.
 
 ## How it works
 
-1. **Upload:** PyMuPDF extracts text page by page.
-2. **Index:** text is split into chunks, sent to Gemini for 768-dimensional embeddings, and stored with page numbers in Qdrant.
-3. **Ask:** the question is embedded and Qdrant returns the four most relevant chunks.
-4. **Answer:** chunks above the similarity threshold are sent to Gemini. If none are relevant, the app returns its not-found response instead.
+1. The backend checks the PDF and extracts its text, page by page.
+2. It splits the text into chunks of about 800 characters, with 150 characters overlapping between nearby chunks.
+3. Gemini turns each chunk into a 768-number embedding. The backend sends chunks in groups of up to 100.
+4. Qdrant stores the embeddings and their text/page details.
+5. When someone asks a question, Gemini embeds the question and Qdrant finds up to four similar chunks.
+6. Gemini uses those chunks to write an answer. If no chunk is similar enough, the app says the answer was not found in the PDF.
 
-## Requirements
+This app handles text-based PDFs only. It does not read scanned/image-only PDFs because OCR is not included. The upload limit is 20 MB.
 
-- Python **3.13** (the version used by the local development environment)
+## UUID and database: simple explanation
+
+**This project does not use UUIDs.** Each Qdrant point gets a simple integer ID: `0`, `1`, `2`, and so on. These IDs start over when a new PDF is indexed.
+
+Qdrant is the app's only database. There is no SQL, MongoDB, or separate user database. It stores one point for each text chunk:
+
+| Stored value | Example | Why it is stored |
+| --- | --- | --- |
+| Point ID | `0` | Identifies this chunk in Qdrant; it is an integer, not a UUID |
+| Vector | 768 numbers | Lets Qdrant find chunks with meaning similar to a question |
+| `text` | Text from the PDF | Gives Gemini the matching passage to answer from |
+| `page_number` | `3` | Lets the app show which PDF page the answer came from |
+| `filename` | `notes.pdf` | Records the source PDF's filename |
+
+The collection name is `pdf_chunks_gemini_embedding_001_768`.
+
+The original PDF is saved temporarily in `backend/uploads/`; it is **not** stored in Qdrant. Render's local files can disappear after a restart or redeploy. Chat messages stay in the browser and are not saved to a database.
+
+**Only one shared PDF is indexed at a time.** When a PDF is successfully indexed, the app deletes and recreates its Qdrant collection. That replaces the previous PDF for everyone using this deployment. There are no user accounts or per-user collections.
+
+### Why can localhost and the Vercel site both show answers?
+
+The local website at `http://localhost:5173` sends API requests to the local backend at `http://127.0.0.1:8000`. The Vercel website sends requests to the Render backend configured by `VITE_API_URL`. These are separate backend instances, but they can still point to the **same Qdrant database** if their `QDRANT_URL` and `QDRANT_API_KEY` settings are the same.
+
+If both backends use the same Qdrant collection, an upload from either website replaces the indexed PDF for both. A chat answer already visible in a browser stays on that page; it does not prove that the PDF is still indexed. To keep the two deployments separate, configure them to use separate Qdrant databases.
+
+This project does not yet isolate documents for different users. A multi-user version needs a document/session ID on upload, stores that ID with each chunk, and filters every search by it. A real production app should also authenticate users and check that each document belongs to the requesting user.
+
+## What you need
+
+- Python 3.13 recommended for local development
 - Node.js and npm
-- A [Qdrant Cloud](https://cloud.qdrant.io/) cluster and its URL/API key
-- A [Google AI Studio](https://aistudio.google.com/) API key with access to the configured Gemini model
+- A Qdrant Cloud cluster, its URL, and its API key
+- A Google AI Studio API key with access to the configured Gemini models
 
-## Run locally
+Do not commit API keys or put them in frontend variables. Only `VITE_API_URL` belongs in Vercel; keep Gemini and Qdrant keys on the backend.
 
-### 1. Configure the backend
+## Run locally on Windows
 
-In `backend`, create a `.env` file with your own credentials:
+### 1. Set up backend environment variables
+
+Create `backend/.env`:
 
 ```env
-QDRANT_URL=https://your-cluster-url
+QDRANT_URL=https://your-qdrant-cluster-url
 QDRANT_API_KEY=your-qdrant-api-key
-GEMINI_API_KEY=your-gemini-api-key
+GEMINI_API_KEY=your-google-ai-studio-api-key
 GEMINI_MODEL=gemini-3.5-flash-lite
 FRONTEND_URL=http://localhost:5173
 ```
 
-Do not commit `.env` or paste API keys into source code.
-
 ### 2. Install and start the backend
 
-From the repository root on Windows PowerShell:
+From the repository folder in PowerShell:
 
 ```powershell
 cd backend
@@ -72,11 +93,11 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-The API is available at `http://127.0.0.1:8000`; interactive API documentation is at `http://127.0.0.1:8000/docs`.
+The backend runs at `http://127.0.0.1:8000`. Its interactive API page is at `http://127.0.0.1:8000/docs`.
 
 ### 3. Install and start the frontend
 
-In a second terminal:
+Open a second PowerShell terminal:
 
 ```powershell
 cd frontend
@@ -84,119 +105,75 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite (normally `http://localhost:5173`). The frontend uses `http://127.0.0.1:8000` as its local API default. To use a different backend, create `frontend/.env` and set `VITE_API_URL` to the backend base URL, without a trailing slash.
+Open the local URL printed by Vite, normally `http://localhost:5173`. Locally, the frontend already defaults to `http://127.0.0.1:8000`; no frontend `.env` file is needed.
 
-The first PDF upload can take longer because the backend sends the document's text chunks to the Gemini embedding API.
+## Deploy the backend to Render
 
-## Deploy: Render backend + Vercel frontend
+Create a **Web Service** from this GitHub repository and use:
 
-Deploy the backend and frontend as **two separate services**. The frontend is a static Vite site; the Python API and embedding model belong on a Python web service.
-
-### Before deploying
-
-1. Push the repository to GitHub.
-2. Create a Qdrant Cloud cluster and copy its cluster URL and API key.
-3. Create a Gemini API key in Google AI Studio.
-4. Keep these keys private. Add them only in the hosting provider's environment-variable settings.
-
-### A. Deploy the backend to Render
-
-1. In Render, choose **New → Web Service** and connect this repository.
-2. Set:
-
-   | Render setting | Value |
-   | --- | --- |
-   | Root Directory | `backend` |
-   | Build Command | `pip install -r requirements.txt` |
-   | Start Command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
-
-3. Add these environment variables in the Render service's **Environment** settings:
-
-   | Key | Value |
-   | --- | --- |
-   | `QDRANT_URL` | Your Qdrant cluster URL |
-   | `QDRANT_API_KEY` | Your Qdrant API key |
-   | `GEMINI_API_KEY` | Your Google AI Studio API key |
-   | `GEMINI_MODEL` | `gemini-3.5-flash-lite` (or a Gemini model ID available to your key) |
-   | `FRONTEND_URL` | Your Vercel production URL; set this after deploying the frontend |
-
-   Render supplies `$PORT`; do not hard-code a port.
-
-4. Deploy the service. When it is live, copy its public base URL, for example `https://your-service.onrender.com` (no trailing slash). Visiting that URL should return a JSON message saying the backend is running.
-
-### B. Deploy the frontend to Vercel
-
-1. In Vercel, choose **Add New → Project** and import the same GitHub repository.
-2. Configure the project:
-
-   | Vercel setting | Value |
-   | --- | --- |
-   | Root Directory | `frontend` |
-   | Framework Preset | `Vite` |
-   | Build Command | `npm run build` |
-   | Output Directory | `dist` |
-
-3. Add this environment variable in Vercel's project settings:
-
-   | Key | Value |
-   | --- | --- |
-   | `VITE_API_URL` | Your Render backend base URL, e.g. `https://your-service.onrender.com` (no trailing slash) |
-
-4. Deploy and copy the Vercel production URL.
-
-### C. Connect the two services
-
-1. In Render, set `FRONTEND_URL` to the Vercel production URL (for example `https://your-app.vercel.app`, with no trailing slash).
-2. Save the setting and redeploy/restart the Render service so CORS allows the deployed frontend.
-3. If you change `VITE_API_URL` on Vercel, redeploy the frontend: Vite reads it at build time.
-4. Open the Vercel site, upload a small text-based PDF, and ask a question whose answer appears in it.
-
-Use the exact public origins, including `https://`, in both settings. A Vercel preview URL is different from the production URL; the current backend CORS configuration allows the one origin configured as `FRONTEND_URL`.
-
-## API endpoints
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/` | Backend health message |
-| `POST` | `/upload` | Upload and index a PDF (`multipart/form-data`, field name `file`) |
-| `POST` | `/ask` | Ask a question (`{"question": "..."}`) |
-| `GET` | `/docs` | Interactive FastAPI documentation |
-
-## Important deployment notes
-
-- **Memory:** embeddings are generated through the Gemini API, so the backend does not load PyTorch or a local sentence-transformer model. This substantially reduces backend memory use, but a 512 MB instance can still run out of memory while parsing large PDFs.
-- **Cold starts:** free hosting plans may sleep when idle. The first request after a sleep can take longer.
-- **Ephemeral files:** Render's local filesystem may be cleared on restart/redeploy. Uploaded PDFs are written to local disk, but the vectors live in Qdrant.
-- **One shared PDF:** every successful upload resets the shared `pdf_chunks_gemini_embedding_001_768` collection. A later upload replaces the document for everyone using this deployment.
-- **Re-index after embedding changes:** after deploying this Gemini embedding setup, upload the PDF again. Its new collection is separate from the previous local-model vectors.
-- **No accounts or access control:** anyone who can reach the public site can use its upload and question endpoints. Do not upload sensitive files.
-- **Model/API access:** Gemini model availability, quota, and billing depend on your Google AI Studio account and may change.
-
-## Troubleshooting
-
-| Symptom | Check |
+| Render setting | Value |
 | --- | --- |
-| Browser reports a CORS error | Confirm Render's `FRONTEND_URL` exactly matches the deployed Vercel origin, then restart/redeploy the backend. |
-| Frontend still calls localhost | Set Vercel's `VITE_API_URL` to the Render URL and redeploy. |
-| Qdrant authentication/connection error | Check `QDRANT_URL` and `QDRANT_API_KEY` in Render. |
-| Gemini authentication, model, or quota error | Check `GEMINI_API_KEY`, `GEMINI_MODEL`, and the model access/quota on your Google account. |
-| `python-multipart` error | Install backend dependencies from `backend/requirements.txt`. |
-| Upload times out or service runs out of memory | Try a smaller PDF and a backend instance with more RAM; embedding runs on the backend. |
-| PDF upload succeeds but answer is not found | The PDF may be scanned/image-only, the answer may not be in its text, or the relevant passage may not pass the similarity threshold. |
+| Root Directory | `backend` |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
 
-## Repository layout
+Add these in the Render service's **Environment** settings:
 
-```text
-backend/
-  app/
-    routes/       Upload and question API routes
-    services/     PDF parsing, chunking, embeddings, Qdrant, Gemini, RAG
-    config.py     Model IDs, limits, and environment-based settings
-  requirements.txt
-frontend/
-  src/
-    components/   Upload and chat UI
-    services/     Backend API requests
-  package.json
-  package-lock.json
-```
+| Name | Value |
+| --- | --- |
+| `QDRANT_URL` | Your Qdrant cluster URL |
+| `QDRANT_API_KEY` | Your Qdrant API key |
+| `GEMINI_API_KEY` | Your Google AI Studio API key |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite`, or another model available to your API key |
+| `FRONTEND_URL` | Your Vercel site origin, such as `https://your-app.vercel.app` |
+
+Render provides `$PORT`; do not set a fixed port in the start command. After deploying, opening the Render service's root URL should show a JSON message that the backend is running.
+
+## Deploy the frontend to Vercel
+
+Create a Vercel project from the same GitHub repository:
+
+| Vercel setting | Value |
+| --- | --- |
+| Root Directory | `frontend` |
+| Framework Preset | `Vite` |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
+
+Add this Vercel environment variable:
+
+| Name | Value |
+| --- | --- |
+| `VITE_API_URL` | Your Render backend URL, such as `https://your-service.onrender.com` |
+
+Use the base URL only—do not add `/docs`, `/upload`, or a trailing slash. Deploy the site. If you change `VITE_API_URL`, redeploy Vercel because Vite reads it while building.
+
+After you know your Vercel URL, set Render's `FRONTEND_URL` to that exact origin and redeploy/restart the backend. The backend also allows Vercel preview subdomains for CORS.
+
+## API routes
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| `GET` | `/` | Checks that the backend is running |
+| `POST` | `/upload` | Uploads and indexes a PDF; form field name is `file` |
+| `POST` | `/ask` | Accepts JSON like `{"question":"What is this PDF about?"}` |
+| `GET` | `/docs` | Opens FastAPI's interactive API page |
+
+## Important notes
+
+- After deploying the Gemini embedding setup, upload the PDF again. The new Qdrant collection starts empty; old model vectors are not reused.
+- Embedding and answer generation both use the Gemini API. Requests use your Google account's access, quota, and billing limits.
+- Using Gemini embeddings removes the large local model from Render, which helps with memory. However, a 512 MB instance can still run out of memory with large PDFs.
+- Free hosting may sleep when idle, so the first request after a quiet period can be slow.
+- The public demo has no login or access control. Anyone who can reach it can upload a PDF, and their upload replaces the shared indexed document. Do not upload confidential PDFs.
+
+## Common problems
+
+| Problem | Check |
+| --- | --- |
+| Browser says it cannot reach the server | Confirm Vercel's `VITE_API_URL` is the Render base URL, then redeploy Vercel. |
+| Browser shows a CORS error | Confirm Render's `FRONTEND_URL` matches the Vercel site origin, then restart/redeploy Render. |
+| Qdrant connection or authentication error | Check `QDRANT_URL` and `QDRANT_API_KEY` on Render. |
+| Gemini model or API-key error | Check `GEMINI_API_KEY`, `GEMINI_MODEL`, and model access in Google AI Studio. |
+| PDF has no readable text | It may be scanned; OCR is not supported. |
+| Render restarts during a large upload | Try a smaller PDF or use a backend instance with more memory. |
