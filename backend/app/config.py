@@ -12,13 +12,13 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 UPLOAD_FOLDER = "uploads"
 MAX_FILE_SIZE_IN_BYTES = 20 * 1024 * 1024 
 
-EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-EMBEDDING_SIZE = 384  
+EMBEDDING_MODEL_NAME = "gemini-embedding-001"
+EMBEDDING_SIZE = 768
 
  
 CHUNK_SIZE = 800     
 CHUNK_OVERLAP = 150   
 
-COLLECTION_NAME = "pdf_chunks"
+COLLECTION_NAME = "pdf_chunks_gemini_embedding_001_768"
 TOP_K = 4             
 MIN_SCORE = 0.20      
