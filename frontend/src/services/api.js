@@ -1,4 +1,6 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const RAW_API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+// Removes trailing slash if present
+const API_URL = RAW_API_URL.replace(/\/+$/, "");
 
 async function readErrorMessage(response) {
   let message = "Something went wrong. Please try again.";
@@ -9,7 +11,7 @@ async function readErrorMessage(response) {
       message = errorData.detail;
     }
   } catch (error) {
-    
+    // Fallback error message
   }
 
   return message;
@@ -20,7 +22,7 @@ export async function uploadPdf(file) {
   formData.append("file", file); 
   let response;
   try {
-    response = await fetch(API_URL + "/upload", {
+    response = await fetch(`${API_URL}/upload`, {
       method: "POST",
       body: formData,
     });
@@ -40,7 +42,7 @@ export async function uploadPdf(file) {
 export async function askQuestion(question) {
   let response;
   try {
-    response = await fetch(API_URL + "/ask", {
+    response = await fetch(`${API_URL}/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question: question }),
