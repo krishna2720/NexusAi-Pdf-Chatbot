@@ -9,7 +9,7 @@ def build_prompt(chunks: list[dict], question: str) -> str:
     )
     return (
         "You are a PDF question-answering assistant.\n"
-        "Answer the question using ONLY the context provided from the PDF below.\n"
+        "Answer the question using ONLY the context provided from the PDF above.\n"
         "Do not use any outside knowledge or assumptions.\n"
         f"If the answer is not clearly stated in the context, reply with this exact message:\n{NOT_FOUND_MESSAGE}\n"
         "Keep the response clear, accurate, and concise.\n\n"
