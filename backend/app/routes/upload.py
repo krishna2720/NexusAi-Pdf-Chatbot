@@ -43,7 +43,7 @@ async def upload_pdf(file: UploadFile  = File(None)):
             saved_file.write(file_contents)
         chunk_count = await run_in_threadpool(index_pdf, save_path, safe_filename)
         if chunk_count == 0:
-            raise HTTPException(status_code=400,detail="No readable text found in this PDF. It may be a scanned image PDF.")
+            raise HTTPException(status_code=400,detail="No readable text could be extracted from this PDF.")
         return {"success": True,"filename": safe_filename,"message": "PDF uploaded successfully."}
     except HTTPException as http_error:
         raise http_error

@@ -35,11 +35,16 @@ def answer_question(question):
     if len(good_results) == 0:
         return {"answer": NOT_FOUND_MESSAGE, "pages": []}
     prompt = build_prompt(good_results, question)
-    answer_text = ask_gemini(prompt)
+    answer_text = ask_gemini(prompt).strip()
+
+    if answer_text == NOT_FOUND_MESSAGE:
+        return {"answer": NOT_FOUND_MESSAGE, "pages": []}
+
     pages = []
     for result in good_results:
         page_number = result["page_number"]
         if page_number not in pages:
             pages.append(page_number)
+
     pages.sort()
     return {"answer": answer_text, "pages": pages}

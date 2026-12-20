@@ -28,7 +28,7 @@ Backend packages are listed in `backend/requirements.txt`. Their versions are no
 5. When someone asks a question, Gemini embeds the question and Qdrant finds up to four similar chunks.
 6. Gemini uses those chunks to write an answer. If no chunk is similar enough, the app says the answer was not found in the PDF.
 
-This app handles text-based PDFs only. It does not read scanned/image-only PDFs because OCR is not included. The upload limit is 20 MB.
+The app handles text-based PDFs and scanned/image-only PDFs. PyMuPDF extracts normal text directly. If a page has too little text, the page is rendered as a high-resolution image and Gemini performs OCR. The upload limit is 20 MB.
 
 ## UUID and database: simple explanation
 
@@ -175,5 +175,5 @@ After you know your Vercel URL, set Render's `FRONTEND_URL` to that exact origin
 | Browser shows a CORS error | Confirm Render's `FRONTEND_URL` matches the Vercel site origin, then restart/redeploy Render. |
 | Qdrant connection or authentication error | Check `QDRANT_URL` and `QDRANT_API_KEY` on Render. |
 | Gemini model or API-key error | Check `GEMINI_API_KEY`, `GEMINI_MODEL`, and model access in Google AI Studio. |
-| PDF has no readable text | It may be scanned; OCR is not supported. |
+| PDF has no readable text | It may be a page with a poor scan or protected PDF. OCR fallback could not extract readable text. |
 | Render restarts during a large upload | Try a smaller PDF or use a backend instance with more memory. |
